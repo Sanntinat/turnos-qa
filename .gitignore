@@ -1,0 +1,11 @@
+bin/
+obj/
+*.user
+.vs/
+.idea/
+.vscode/
+resultados/
+TestResults/
+.tsqlt/
+node_modules/
+.env
