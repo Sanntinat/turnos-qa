@@ -1,0 +1,6 @@
+**/bin/
+**/obj/
+.git/
+.tsqlt/
+resultados/
+node_modules/
