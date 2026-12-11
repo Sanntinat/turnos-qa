@@ -13,18 +13,29 @@ sqlcmd() {
     -C -I -b -S localhost -U sa -P "$SA_PASSWORD" "$@"
 }
 
-if [ ! -f "$TSQLT_DIR/tSQLt.class.sql" ]; then
+buscar() { find "$TSQLT_DIR" -type f -name "$1" | head -n 1; }
+
+if [ -z "$(buscar tSQLt.class.sql 2>/dev/null)" ]; then
   echo "Descargando tSQLt..."
   mkdir -p "$TSQLT_DIR"
   curl -fsSL -o "$TSQLT_DIR/tsqlt.zip" https://tsqlt.org/download/tsqlt/
-  unzip -o -q "$TSQLT_DIR/tsqlt.zip" -d "$TSQLT_DIR"
+  # El zip oficial usa barras invertidas en las rutas: unzip avisa y sale
+  # con código 1 (advertencia), pero extrae bien. Desde 2 es error de verdad.
+  unzip -o -q "$TSQLT_DIR/tsqlt.zip" -d "$TSQLT_DIR" || [ $? -eq 1 ]
+fi
+
+PREPARE_SERVER=$(buscar PrepareServer.sql)
+TSQLT_CLASS=$(buscar tSQLt.class.sql)
+if [ -z "$PREPARE_SERVER" ] || [ -z "$TSQLT_CLASS" ]; then
+  echo "No se encontraron PrepareServer.sql y tSQLt.class.sql en $TSQLT_DIR" >&2
+  exit 1
 fi
 
 instalado=$(sqlcmd -d Turnos -h -1 -W -Q "SET NOCOUNT ON; SELECT CASE WHEN SCHEMA_ID('tSQLt') IS NULL THEN 0 ELSE 1 END" | tr -d '[:space:]')
 if [ "$instalado" != "1" ]; then
   echo "Preparando el servidor (CLR) e instalando tSQLt..."
-  sqlcmd -d master < "$TSQLT_DIR/PrepareServer.sql" > /dev/null
-  sqlcmd -d Turnos < "$TSQLT_DIR/tSQLt.class.sql" > /dev/null
+  sqlcmd -d master < "$PREPARE_SERVER" > /dev/null
+  sqlcmd -d Turnos < "$TSQLT_CLASS" > /dev/null
 fi
 
 echo "Cargando tests..."
