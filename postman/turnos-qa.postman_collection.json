@@ -1,0 +1,1460 @@
+{
+  "info": {
+    "_postman_id": "8a1f8f0e-5c55-4d3e-9a57-7c1f4e0b9d21",
+    "name": "turnos-qa",
+    "description": "Pruebas de API de turnos-qa. Se corre en orden: cada carpeta deja variables que usa la siguiente. Ver docs/plan-de-pruebas.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Salud",
+      "item": [
+        {
+          "name": "La API y la base responden",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Base de datos ok\", () => pm.expect(pm.response.json()).to.eql({ estado: \"ok\", baseDeDatos: \"ok\" }));",
+                  "pm.test(\"Responde en menos de 1 segundo\", () => pm.expect(pm.response.responseTime).to.be.below(1000));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/salud",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "salud"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Profesionales",
+      "item": [
+        {
+          "name": "Listar profesionales",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const esquema = {",
+                  "    type: \"array\",",
+                  "    minItems: 1,",
+                  "    items: {",
+                  "        type: \"object\",",
+                  "        required: [\"id\", \"nombre\", \"especialidad\", \"duracionTurnoMin\", \"activo\"],",
+                  "        properties: {",
+                  "            id: { type: \"integer\" },",
+                  "            nombre: { type: \"string\", minLength: 1 },",
+                  "            especialidad: { type: \"string\" },",
+                  "            duracionTurnoMin: { enum: [15, 20, 30, 45, 60] },",
+                  "            activo: { type: \"boolean\" }",
+                  "        },",
+                  "        additionalProperties: false",
+                  "    }",
+                  "};",
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Cumple el contrato\", () => pm.response.to.have.jsonSchema(esquema));",
+                  "pm.test(\"Hay al menos un profesional activo y uno inactivo\", () => {",
+                  "    const lista = pm.response.json();",
+                  "    pm.expect(lista.some(p => p.activo)).to.be.true;",
+                  "    pm.expect(lista.some(p => !p.activo)).to.be.true;",
+                  "});",
+                  "const activo = pm.response.json().find(p => p.activo && p.duracionTurnoMin === 30);",
+                  "pm.collectionVariables.set(\"profesionalId\", activo.id);",
+                  "pm.collectionVariables.set(\"profesionalInactivoId\", pm.response.json().find(p => !p.activo).id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/profesionales",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "profesionales"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Profesional inexistente",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Responde un problem+json con código PROFESIONAL_INEXISTENTE\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    pm.expect(pm.response.json().codigo).to.eql(\"PROFESIONAL_INEXISTENTE\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/profesionales/999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "profesionales",
+                "999999"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Horarios libres sin fecha",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Marca el campo fecha\", () => {",
+                  "    pm.expect(pm.response.json().errors).to.have.property(\"fecha\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/profesionales/{{profesionalId}}/horarios-libres",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "profesionales",
+                "{{profesionalId}}",
+                "horarios-libres"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Pacientes",
+      "item": [
+        {
+          "name": "Alta de paciente",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// DNI al azar para poder correr la colección muchas veces contra la misma base.",
+                  "const dni = String(Math.floor(10000000 + Math.random() * 89999999));",
+                  "pm.collectionVariables.set(\"dni\", dni);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "const paciente = pm.response.json();",
+                  "pm.test(\"Devuelve Location al recurso nuevo\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.eql(`/pacientes/${paciente.id}`);",
+                  "});",
+                  "pm.test(\"Normaliza nombre y email\", () => {",
+                  "    pm.expect(paciente.nombre).to.eql(\"Ana María Torres\");",
+                  "    pm.expect(paciente.email).to.eql(\"ana.torres@example.com\");",
+                  "});",
+                  "pm.test(\"Guarda el DNI tal cual\", () => pm.expect(paciente.dni).to.eql(pm.collectionVariables.get(\"dni\")));",
+                  "pm.collectionVariables.set(\"pacienteId\", paciente.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pacientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pacientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dni\": \"{{dni}}\",\n  \"nombre\": \"  Ana   María Torres \",\n  \"email\": \"Ana.Torres@Example.com\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Alta con DNI repetido",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Responde un problem+json con código DNI_DUPLICADO\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    pm.expect(pm.response.json().codigo).to.eql(\"DNI_DUPLICADO\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pacientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pacientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dni\": \"{{dni}}\",\n  \"nombre\": \"Otra persona\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Alta de un segundo paciente",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// DNI al azar para poder correr la colección muchas veces contra la misma base.",
+                  "const dni = String(Math.floor(10000000 + Math.random() * 89999999));",
+                  "pm.collectionVariables.set(\"dni\", dni);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Sin email queda en null\", () => pm.expect(pm.response.json().email).to.be.null);",
+                  "pm.collectionVariables.set(\"otroPacienteId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pacientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pacientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dni\": \"{{dni}}\",\n  \"nombre\": \"Bruno Díaz\"\n}"
+            }
+          }
+        },
+        {
+          "name": "DNI con puntos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Marca el campo dni\", () => {",
+                  "    pm.expect(pm.response.json().errors).to.have.property(\"dni\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pacientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pacientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dni\": \"30.111.222\",\n  \"nombre\": \"Ana Torres\"\n}"
+            }
+          }
+        },
+        {
+          "name": "DNI de 6 dígitos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Marca el campo dni\", () => {",
+                  "    pm.expect(pm.response.json().errors).to.have.property(\"dni\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pacientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pacientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dni\": \"123456\",\n  \"nombre\": \"Ana Torres\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Sin nombre",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Marca el campo nombre\", () => {",
+                  "    pm.expect(pm.response.json().errors).to.have.property(\"nombre\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pacientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pacientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dni\": \"30111222\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Email inválido",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Marca el campo email\", () => {",
+                  "    pm.expect(pm.response.json().errors).to.have.property(\"email\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pacientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pacientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dni\": \"30111222\",\n  \"nombre\": \"Ana Torres\",\n  \"email\": \"ana@\"\n}"
+            }
+          }
+        },
+        {
+          "name": "JSON mal formado",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/pacientes",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pacientes"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\"dni\": \"30111222\", \"nombre\": "
+            }
+          }
+        },
+        {
+          "name": "Buscar paciente por id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Es el paciente creado\", () => pm.expect(pm.response.json().id).to.eql(Number(pm.collectionVariables.get(\"pacienteId\"))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/pacientes/{{pacienteId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pacientes",
+                "{{pacienteId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Buscar paciente por DNI",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Encuentra exactamente uno\", () => pm.expect(pm.response.json()).to.have.lengthOf(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/pacientes?dni={{dni}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pacientes"
+              ],
+              "query": [
+                {
+                  "key": "dni",
+                  "value": "{{dni}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Paciente inexistente",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Responde un problem+json con código PACIENTE_INEXISTENTE\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    pm.expect(pm.response.json().codigo).to.eql(\"PACIENTE_INEXISTENTE\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/pacientes/999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "pacientes",
+                "999999"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Turnos",
+      "item": [
+        {
+          "name": "Horarios libres del día",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Un día hábil al azar entre 30 y 300 días adelante: así dos corridas",
+                  "// seguidas contra la misma base casi nunca usan la misma agenda.",
+                  "const dia = new Date();",
+                  "dia.setUTCDate(dia.getUTCDate() + 30 + Math.floor(Math.random() * 270));",
+                  "while ([0, 6].includes(dia.getUTCDay())) dia.setUTCDate(dia.getUTCDate() + 1);",
+                  "const fecha = dia.toISOString().slice(0, 10);",
+                  "pm.collectionVariables.set(\"fecha\", fecha);",
+                  "",
+                  "const sabado = new Date(dia);",
+                  "while (sabado.getUTCDay() !== 6) sabado.setUTCDate(sabado.getUTCDate() + 1);",
+                  "pm.collectionVariables.set(\"sabado\", sabado.toISOString().slice(0, 10));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const libres = pm.response.json();",
+                  "pm.test(\"Hay horarios libres\", () => pm.expect(libres.length).to.be.above(0));",
+                  "pm.test(\"Todos duran 30 minutos y están entre 8 y 20\", () => {",
+                  "    libres.forEach(h => {",
+                  "        pm.expect(new Date(h.fin + \"Z\") - new Date(h.inicio + \"Z\")).to.eql(30 * 60 * 1000);",
+                  "        pm.expect(h.inicio.slice(11, 16) >= \"08:00\").to.be.true;",
+                  "        pm.expect(h.fin.slice(11, 16) <= \"20:00\").to.be.true;",
+                  "    });",
+                  "});",
+                  "// Se reserva un horario libre al azar del día elegido.",
+                  "const elegido = libres[Math.floor(Math.random() * libres.length)];",
+                  "pm.collectionVariables.set(\"inicio\", elegido.inicio);",
+                  "pm.collectionVariables.set(\"fin\", elegido.fin);",
+                  "pm.collectionVariables.set(\"libresAntes\", libres.length);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/profesionales/{{profesionalId}}/horarios-libres?fecha={{fecha}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "profesionales",
+                "{{profesionalId}}",
+                "horarios-libres"
+              ],
+              "query": [
+                {
+                  "key": "fecha",
+                  "value": "{{fecha}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Reservar turno",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                  "const turno = pm.response.json();",
+                  "pm.test(\"Queda reservado en el horario pedido\", () => {",
+                  "    pm.expect(turno.estado).to.eql(\"reservado\");",
+                  "    pm.expect(turno.inicio).to.eql(pm.collectionVariables.get(\"inicio\"));",
+                  "    pm.expect(turno.fin).to.eql(pm.collectionVariables.get(\"fin\"));",
+                  "    pm.expect(turno.canceladoEn).to.be.null;",
+                  "});",
+                  "pm.collectionVariables.set(\"turnoId\", turno.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/turnos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "turnos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"profesionalId\": \"{{profesionalId}}\",\n  \"pacienteId\": \"{{pacienteId}}\",\n  \"inicio\": \"{{inicio}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "El mismo horario con otro paciente",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Responde un problem+json con código PROFESIONAL_OCUPADO\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    pm.expect(pm.response.json().codigo).to.eql(\"PROFESIONAL_OCUPADO\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/turnos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "turnos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"profesionalId\": \"{{profesionalId}}\",\n  \"pacienteId\": \"{{otroPacienteId}}\",\n  \"inicio\": \"{{inicio}}\"\n}"
+            }
+          }
+        },
+        {
+          "name": "El horario ya no figura como libre",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const libres = pm.response.json();",
+                  "pm.test(\"Hay un horario libre menos\", () => pm.expect(libres.length).to.eql(Number(pm.collectionVariables.get(\"libresAntes\")) - 1));",
+                  "pm.test(\"El reservado no está\", () => pm.expect(libres.map(h => h.inicio)).to.not.include(pm.collectionVariables.get(\"inicio\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/profesionales/{{profesionalId}}/horarios-libres?fecha={{fecha}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "profesionales",
+                "{{profesionalId}}",
+                "horarios-libres"
+              ],
+              "query": [
+                {
+                  "key": "fecha",
+                  "value": "{{fecha}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Turno en sábado",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"Responde un problem+json con código FUERA_DE_HORARIO\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    pm.expect(pm.response.json().codigo).to.eql(\"FUERA_DE_HORARIO\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/turnos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "turnos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"profesionalId\": \"{{profesionalId}}\",\n  \"pacienteId\": \"{{otroPacienteId}}\",\n  \"inicio\": \"{{sabado}}T10:00:00\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Turno antes de las 8",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"Responde un problem+json con código FUERA_DE_HORARIO\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    pm.expect(pm.response.json().codigo).to.eql(\"FUERA_DE_HORARIO\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/turnos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "turnos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"profesionalId\": \"{{profesionalId}}\",\n  \"pacienteId\": \"{{otroPacienteId}}\",\n  \"inicio\": \"{{fecha}}T07:30:00\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Turno que termina después de las 20",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"Responde un problem+json con código FUERA_DE_HORARIO\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    pm.expect(pm.response.json().codigo).to.eql(\"FUERA_DE_HORARIO\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/turnos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "turnos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"profesionalId\": \"{{profesionalId}}\",\n  \"pacienteId\": \"{{otroPacienteId}}\",\n  \"inicio\": \"{{fecha}}T20:00:00\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Turno fuera de la grilla",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"Responde un problem+json con código FUERA_DE_GRILLA\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    pm.expect(pm.response.json().codigo).to.eql(\"FUERA_DE_GRILLA\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/turnos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "turnos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"profesionalId\": \"{{profesionalId}}\",\n  \"pacienteId\": \"{{otroPacienteId}}\",\n  \"inicio\": \"{{fecha}}T10:10:00\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Turno en el pasado",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"Responde un problem+json con código TURNO_EN_EL_PASADO\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    pm.expect(pm.response.json().codigo).to.eql(\"TURNO_EN_EL_PASADO\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/turnos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "turnos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"profesionalId\": \"{{profesionalId}}\",\n  \"pacienteId\": \"{{otroPacienteId}}\",\n  \"inicio\": \"2020-03-02T10:00:00\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Profesional inactivo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"Responde un problem+json con código PROFESIONAL_NO_DISPONIBLE\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    pm.expect(pm.response.json().codigo).to.eql(\"PROFESIONAL_NO_DISPONIBLE\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/turnos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "turnos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"profesionalId\": \"{{profesionalInactivoId}}\",\n  \"pacienteId\": \"{{otroPacienteId}}\",\n  \"inicio\": \"{{fecha}}T10:00:00\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Paciente inexistente",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"Responde un problem+json con código PACIENTE_INEXISTENTE\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    pm.expect(pm.response.json().codigo).to.eql(\"PACIENTE_INEXISTENTE\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/turnos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "turnos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"profesionalId\": \"{{profesionalId}}\",\n  \"pacienteId\": 999999,\n  \"inicio\": \"{{fecha}}T10:00:00\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Hora en UTC",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Marca el campo inicio\", () => {",
+                  "    pm.expect(pm.response.json().errors).to.have.property(\"inicio\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/turnos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "turnos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"profesionalId\": \"{{profesionalId}}\",\n  \"pacienteId\": \"{{otroPacienteId}}\",\n  \"inicio\": \"{{fecha}}T13:00:00Z\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Reserva sin datos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Marca los tres campos\", () => {",
+                  "    pm.expect(pm.response.json().errors).to.have.all.keys(\"profesionalId\", \"pacienteId\", \"inicio\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/turnos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "turnos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            }
+          }
+        },
+        {
+          "name": "Consultar el turno",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Es el turno reservado\", () => pm.expect(pm.response.json().id).to.eql(Number(pm.collectionVariables.get(\"turnoId\"))));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/turnos/{{turnoId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "turnos",
+                "{{turnoId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Agenda del profesional",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const agenda = pm.response.json();",
+                  "pm.test(\"Incluye el turno reservado\", () => pm.expect(agenda.map(t => t.id)).to.include(Number(pm.collectionVariables.get(\"turnoId\"))));",
+                  "pm.test(\"Viene ordenada por hora\", () => {",
+                  "    const horas = agenda.map(t => t.inicio);",
+                  "    pm.expect(horas).to.eql([...horas].sort());",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/turnos?profesionalId={{profesionalId}}&fecha={{fecha}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "turnos"
+              ],
+              "query": [
+                {
+                  "key": "profesionalId",
+                  "value": "{{profesionalId}}"
+                },
+                {
+                  "key": "fecha",
+                  "value": "{{fecha}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Cancelar el turno",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "const turno = pm.response.json();",
+                  "pm.test(\"Queda cancelado con fecha de cancelación\", () => {",
+                  "    pm.expect(turno.estado).to.eql(\"cancelado\");",
+                  "    pm.expect(turno.canceladoEn).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/turnos/{{turnoId}}/cancelacion",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "turnos",
+                "{{turnoId}}",
+                "cancelacion"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Cancelarlo otra vez",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Responde un problem+json con código TURNO_NO_CANCELABLE\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    pm.expect(pm.response.json().codigo).to.eql(\"TURNO_NO_CANCELABLE\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/turnos/{{turnoId}}/cancelacion",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "turnos",
+                "{{turnoId}}",
+                "cancelacion"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Cancelar un turno inexistente",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Responde un problem+json con código TURNO_INEXISTENTE\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "    pm.expect(pm.response.json().codigo).to.eql(\"TURNO_INEXISTENTE\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/turnos/999999/cancelacion",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "turnos",
+                "999999",
+                "cancelacion"
+              ]
+            }
+          }
+        },
+        {
+          "name": "El horario vuelve a estar libre",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"El horario cancelado está otra vez\", () => {",
+                  "    pm.expect(pm.response.json().map(h => h.inicio)).to.include(pm.collectionVariables.get(\"inicio\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/profesionales/{{profesionalId}}/horarios-libres?fecha={{fecha}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "profesionales",
+                "{{profesionalId}}",
+                "horarios-libres"
+              ],
+              "query": [
+                {
+                  "key": "fecha",
+                  "value": "{{fecha}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Otro paciente toma el horario liberado",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/turnos",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "turnos"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"profesionalId\": \"{{profesionalId}}\",\n  \"pacienteId\": \"{{otroPacienteId}}\",\n  \"inicio\": \"{{inicio}}\"\n}"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Chequeo común a todos los pedidos: ninguna respuesta puede ser un 500.",
+          "pm.test(\"No es un error del servidor\", () => pm.expect(pm.response.code).to.be.below(500));"
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "profesionalId",
+      "value": ""
+    },
+    {
+      "key": "profesionalInactivoId",
+      "value": ""
+    },
+    {
+      "key": "dni",
+      "value": ""
+    },
+    {
+      "key": "pacienteId",
+      "value": ""
+    },
+    {
+      "key": "otroPacienteId",
+      "value": ""
+    },
+    {
+      "key": "fecha",
+      "value": ""
+    },
+    {
+      "key": "sabado",
+      "value": ""
+    },
+    {
+      "key": "inicio",
+      "value": ""
+    },
+    {
+      "key": "fin",
+      "value": ""
+    },
+    {
+      "key": "libresAntes",
+      "value": ""
+    },
+    {
+      "key": "turnoId",
+      "value": ""
+    }
+  ]
+}
