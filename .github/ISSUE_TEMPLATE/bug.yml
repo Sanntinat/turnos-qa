@@ -1,0 +1,55 @@
+name: Bug report
+description: Something in the API or the database doesn't behave as the rules say.
+labels: [bug]
+body:
+  - type: textarea
+    id: resumen
+    attributes:
+      label: Summary
+      description: One line. What is wrong?
+    validations:
+      required: true
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Steps to reproduce
+      description: The exact request (method, route, body) or the SQL you ran.
+      placeholder: |
+        1. POST /turnos with {"profesionalId": 1, "pacienteId": 1, "inicio": "2027-03-15T10:00:00"}
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: esperado
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: obtenido
+    attributes:
+      label: Actual result
+      description: Status code, response body, logs.
+    validations:
+      required: true
+  - type: dropdown
+    id: severidad
+    attributes:
+      label: Severity
+      options:
+        - Critical (data loss, double booking)
+        - High (a rule is not enforced)
+        - Medium (wrong error or status code)
+        - Low (message, cosmetic)
+    validations:
+      required: true
+  - type: input
+    id: caso
+    attributes:
+      label: Related test case
+      description: ID from docs/test-plan.md, if there is one.
+      placeholder: T-11
+  - type: input
+    id: version
+    attributes:
+      label: Commit or version
