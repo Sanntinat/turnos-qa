@@ -6,10 +6,11 @@ A small appointment booking API for a medical office, built on SQL Server, and t
 ![.NET](https://img.shields.io/badge/.NET_10-512BD4?style=flat-square&logo=dotnet&logoColor=white)
 ![SQL Server](https://img.shields.io/badge/SQL_Server_2022-CC2927?style=flat-square&logo=microsoftsqlserver&logoColor=white)
 ![Postman](https://img.shields.io/badge/Postman-FF6C37?style=flat-square&logo=postman&logoColor=white)
+![k6](https://img.shields.io/badge/k6-7D64FF?style=flat-square&logo=k6&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
 
-`C#` `ASP.NET Core` `SQL Server 2022` `T-SQL` `tSQLt` `Postman` `Newman` `xUnit` `Testcontainers` `Dapper` `DbUp` `Docker` `GitHub Actions`
+`C#` `ASP.NET Core` `SQL Server 2022` `T-SQL` `tSQLt` `Postman` `Newman` `k6` `xUnit` `Testcontainers` `Dapper` `DbUp` `Docker` `GitHub Actions`
 
 ## Why I built it
 
@@ -53,9 +54,11 @@ flowchart TB
         integ[xUnit + Testcontainers<br/>API in memory against a real SQL Server]
         newman[Newman<br/>Postman collection against the API in Docker]
         tsqlt[tSQLt<br/>stored procedures and functions, in isolation]
+        k6[k6<br/>load test with thresholds]
     end
     integ --> sql[(SQL Server 2022)]
     newman --> api[API container] --> sql
+    k6 --> api
     tsqlt --> sql
 ```
 
@@ -65,6 +68,7 @@ Each layer checks something the others can't see well:
 - **Postman** (`postman/`, 35 requests, 110 assertions). The black box view: contract checks with JSON Schema, every error code, and a full story that chains requests (look up free slots, book a random one, check it disappeared, try to double book it, cancel, check it's back, let someone else take it). The collection picks a random future weekday and random DNIs, so it can run again and again against the same database.
 - **Integration** (`tests/Turnos.Tests/Integracion`). The API runs in memory against a throwaway SQL Server container, with a clock the tests control. This is where the concurrency test lives: 20 patients try to book the same slot at the same time, and exactly one must win. It also covers the two-hour cancellation boundary by moving the clock to 121, 120 and 119 minutes before the appointment.
 - **Unit** (`tests/Turnos.Tests/Unitarios`). Input validation: DNI formats, name length limits, email, UTC timestamps.
+- **Load** (`perf/carga.js`, k6). Three scenarios at once against the API in Docker: 20 reads per second, 10 people booking random free slots over ten days, and halfway through, 30 patients asking for the same slot in the same instant. Speed is only part of it. The run fails if the 95th percentile goes over 300 ms for reads or 800 ms for bookings, if anything answers outside 200, 201 and 409, if the stampede has anything other than exactly one winner, or if the agendas end up with two overlapping appointments. On my machine a one minute run books about 650 appointments with a p95 around 4 ms.
 
 The [test plan](docs/test-plan.md) lists every case with the technique behind it (boundary values, equivalence classes, state transitions) and where it's automated.
 
@@ -99,6 +103,15 @@ npx newman run postman/turnos-qa.postman_collection.json -e postman/local.postma
 
 The script downloads tSQLt, enables CLR on the server, installs the framework in the `Turnos` database, loads `db/tests/` and runs everything. Results end up in `resultados/tsqlt.xml` as JUnit.
 
+### k6
+
+```bash
+k6 run perf/carga.js                 # one minute; DURACION=5m for longer
+BASE_URL=http://otro-host:8080 k6 run perf/carga.js
+```
+
+You need [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/). It creates its own patients and books on random weekdays 60 to 400 days ahead, so it can run against the same database as Postman.
+
 ### .NET tests
 
 ```bash
@@ -115,6 +128,7 @@ db/tests/          tSQLt test classes
 src/Turnos.Api/    ASP.NET Core minimal API (Dapper, no ORM)
 tests/Turnos.Tests unit and integration tests (xUnit, Testcontainers)
 postman/           collection and environment
+perf/carga.js      k6 load test and its thresholds
 scripts/tsqlt.sh   installs tSQLt and runs the database tests
 docs/test-plan.md  scope, cases, techniques and findings
 ```

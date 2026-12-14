@@ -4,7 +4,7 @@
 
 In scope: the HTTP API (`src/Turnos.Api`) and the database logic behind it (tables, constraints, `ReservarTurno`, `CancelarTurno`, `HorariosLibres`).
 
-Out of scope: authentication (the API has none), performance under real load, and any UI.
+Out of scope: authentication (the API has none), capacity planning for production hardware, and any UI. Performance is covered only as a regression check: a short load test with fixed thresholds on CI runners.
 
 ## Approach
 
@@ -14,6 +14,7 @@ Out of scope: authentication (the API has none), performance under real load, an
 | Unit, database | tSQLt | `db/tests` | yes |
 | Integration | xUnit + Testcontainers + WebApplicationFactory | `tests/Turnos.Tests/Integracion` | yes |
 | API, black box | Postman + Newman | `postman/` | yes |
+| Load | k6 | `perf/carga.js` | yes |
 
 Test data: the migrations seed four professionals (30, 20 and 45 minute slots, plus one inactive). Postman creates its own patients with random DNIs and books on a random future weekday, so runs don't collide. tSQLt fakes every table it touches. Integration tests use a fresh container per run and a clock the test controls.
 
@@ -22,7 +23,7 @@ Exit criteria: every automated test passes in CI, and no open bug of severity hi
 
 ## Cases
 
-Technique key: **BV** boundary values, **EP** equivalence partitioning, **ST** state transition, **CC** concurrency, **CT** contract.
+Technique key: **BV** boundary values, **EP** equivalence partitioning, **ST** state transition, **CC** concurrency, **CT** contract, **LD** load.
 
 ### Patients
 
@@ -95,6 +96,17 @@ stateDiagram-v2
 | K-01 | `/profesionales` matches its JSON Schema, no extra fields | CT | pass | Postman |
 | K-02 | Every error is `application/problem+json` with `codigo` | CT | pass | Postman |
 | K-03 | No response is a 5xx | CT | pass | Postman (collection level) |
+
+### Load
+
+All four run together in one k6 run of about 90 seconds; each is a threshold, so a miss fails CI.
+
+| ID | Case | Technique | Expected | Automated in |
+| --- | --- | --- | --- | --- |
+| L-01 | 20 reads per second (professionals, free slots) | LD | p95 under 300 ms | k6 |
+| L-02 | 10 concurrent users booking random free slots over ten days | LD, CC | p95 under 800 ms, at least 200 bookings, only 200/201/409 | k6 |
+| L-03 | 30 patients book the same slot at the same instant, in the middle of L-01 and L-02 | CC | exactly one 201, the rest 409 `PROFESIONAL_OCUPADO` | k6 |
+| L-04 | After the run, every agenda the test touched | CC | no two reserved appointments overlap; one appointment in the stampede slot | k6 (teardown) |
 
 ## Findings
 

@@ -79,3 +79,46 @@ jobs:
         with:
           name: resultados-api-y-base
           path: resultados/
+
+  carga:
+    name: Carga (k6)
+    runs-on: ubuntu-24.04
+    env:
+      K6_VERSION: v1.4.2
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Levantar SQL Server y la API
+        run: docker compose up -d --build --wait
+
+      - name: Esperar a que la API responda
+        run: |
+          for i in $(seq 1 30); do
+            curl -fs http://localhost:8080/salud && exit 0
+            sleep 2
+          done
+          docker compose logs api
+          exit 1
+
+      - name: Instalar k6
+        run: |
+          curl -fsSL "https://github.com/grafana/k6/releases/download/${K6_VERSION}/k6-${K6_VERSION}-linux-amd64.tar.gz" \
+            | tar -xz --strip-components=1 -C /usr/local/bin "k6-${K6_VERSION}-linux-amd64/k6"
+          k6 version
+
+      # Los umbrales están en perf/carga.js: si alguno no se cumple, k6 sale
+      # con error y el job falla.
+      - name: Prueba de carga
+        run: |
+          mkdir -p resultados
+          k6 run --summary-export resultados/k6-resumen.json perf/carga.js
+
+      - name: Logs de los contenedores
+        if: failure()
+        run: docker compose logs
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: resultados-carga
+          path: resultados/
