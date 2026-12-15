@@ -72,6 +72,10 @@ Each layer checks something the others can't see well:
 
 The [test plan](docs/test-plan.md) lists every case with the technique behind it (boundary values, equivalence classes, state transitions) and where it's automated.
 
+![Newman HTML report: 35 requests, 110 assertions, none failed](docs/images/newman-report.png)
+
+Every CI run saves this HTML report from Newman as an artifact, with each request, its response and its assertions, along with the tSQLt results in JUnit, the .NET tests in TRX with coverage, and the k6 summary.
+
 ### A bug the suite found
 
 The first run of the Postman collection failed on "JSON mal formado": sending a broken JSON body returned **500** instead of 400. ASP.NET Core raises a `BadHttpRequestException` that already carries a 400, but the global exception handler was turning every exception into a 500. The fix is a status code selector in `Program.cs`, and the request stays in the collection as a regression test. The write-up is in the [test plan](docs/test-plan.md#findings).
